@@ -1,0 +1,47 @@
+# This file specifies files that are *not* uploaded to Google Cloud
+# using gcloud. It follows the same syntax as .gitignore
+
+.gcloudignore
+.git
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+
+# Input/Output
+input_documents/
+output/
+
+# Local env file (use Cloud Run env vars instead)
+.env
+
+# Batch script
+batch_process.py
+
+# Test files
+test_webhook_server.py
+capture_webhooks.py
+example_webhook_usage.py
+test_webhook_simple.sh
+test_comparison.sh
+WEBHOOK_GUIDE.md
+WEBHOOK_QUICKSTART.md
+WEBHOOK_IMPLEMENTATION_SUMMARY.md
+WEBHOOK_FLOW_DIAGRAM.md
+
+# Sample files
+*.pdf
+*.png
+*.jpg
+*.jpeg
