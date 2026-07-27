@@ -46,6 +46,16 @@ def route_to_extractor(document_type):
         "applicant_photo": config.APPLICANT_PHOTO_EXTRACTOR_ID,
         "ApplicantPhoto": config.APPLICANT_PHOTO_EXTRACTOR_ID,
         "applicant-photo": config.APPLICANT_PHOTO_EXTRACTOR_ID,
+        "Application_Form": config.APPLICATION_FORM_EXTRACTOR_ID,
+        "Application_form": config.APPLICATION_FORM_EXTRACTOR_ID,
+        "application_form": config.APPLICATION_FORM_EXTRACTOR_ID,
+        "ApplicationForm": config.APPLICATION_FORM_EXTRACTOR_ID,
+        "application-form": config.APPLICATION_FORM_EXTRACTOR_ID,
+        "GST_F5": config.GST_F5_EXTRACTOR_ID,
+        "GST-F5": config.GST_F5_EXTRACTOR_ID,
+        "gst_f5": config.GST_F5_EXTRACTOR_ID,
+        "gst-f5": config.GST_F5_EXTRACTOR_ID,
+        "GSTF5": config.GST_F5_EXTRACTOR_ID,
     }
     
     processor_id = routing_map.get(document_type)

@@ -25,12 +25,8 @@ def classify_document(file_path):
     elif file_path.lower().endswith(".tiff"):
         mime_type = "image/tiff"
     
-    # Build processor name
-    processor_name = client.processor_path(
-        config.PROJECT_ID,
-        config.LOCATION,
-        config.CLASSIFIER_PROCESSOR_ID
-    )
+    # Build processor name - pin to stable version
+    processor_name = f"projects/{config.PROJECT_ID}/locations/{config.LOCATION}/processors/{config.CLASSIFIER_PROCESSOR_ID}/processorVersions/stable"
     
     # Create request
     request = documentai.ProcessRequest(

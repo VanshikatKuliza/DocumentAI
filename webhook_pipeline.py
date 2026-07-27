@@ -225,17 +225,160 @@ def process_document_with_webhooks(file_path: str, webhook_url: Optional[str] = 
         }
 
 
+def extract_document_with_webhooks(
+    file_path: str,
+    document_type: str,
+    webhook_url: Optional[str] = None,
+):
+    """
+    Extract-only pipeline with webhook notifications (no classification).
+
+    Webhook events:
+    1. extraction_in_progress
+    2. extraction_completed (with extracted data)
+    3. extraction_failed
+
+    Returns dict with document type and extracted fields.
+    """
+    notifier = WebhookNotifier(webhook_url)
+
+    print(f"\n{'='*60}")
+    print(f"Extract-only: {file_path}")
+    print(f"Document type: {document_type}")
+    if webhook_url:
+        print(f"Webhook: {webhook_url}")
+    print(f"{'='*60}")
+
+    is_financial = "financial" in document_type.lower()
+
+    if is_financial:
+        print("\n[Financial Statement Detected - Using Split & Extract Pipeline]")
+        notifier.send("in_progress", "extraction", {
+            "file": file_path,
+            "document_type": document_type,
+            "processing_type": "financial_statement_split",
+        })
+
+        try:
+            extracted_data = split_and_extract_financial_statement(file_path)
+
+            extraction_result = {
+                "file": file_path,
+                "document_type": document_type,
+                "processing_type": "financial_statement_split",
+                "sections": extracted_data,
+            }
+            notifier.send("completed", "extraction", extraction_result)
+            print("✓ Financial statement extraction completed")
+
+            result = {
+                "file": file_path,
+                "status": "success",
+                "document_type": document_type,
+                "processing_type": "financial_statement_split",
+                "sections": extracted_data,
+            }
+
+            print("\n✓ Extract-only pipeline completed successfully")
+            return result
+
+        except Exception as e:
+            notifier.send("failed", "extraction", {
+                "file": file_path,
+                "document_type": document_type,
+                "processing_type": "financial_statement_split",
+                "error": str(e),
+            })
+            return {
+                "file": file_path,
+                "status": "error",
+                "stage": "extraction",
+                "document_type": document_type,
+                "processing_type": "financial_statement_split",
+                "message": f"Financial statement extraction error: {str(e)}",
+            }
+
+    print("\n[1/2] Routing to extractor...")
+    processor_id = route_to_extractor(document_type)
+
+    if not processor_id:
+        notifier.send("failed", "extraction", {
+            "file": file_path,
+            "document_type": document_type,
+            "error": "No processor found for document type",
+        })
+        return {
+            "file": file_path,
+            "status": "error",
+            "stage": "routing",
+            "document_type": document_type,
+            "message": "No processor found for document type",
+        }
+
+    print("\n[2/2] Extracting fields...")
+    notifier.send("in_progress", "extraction", {
+        "file": file_path,
+        "document_type": document_type,
+        "processor_id": processor_id,
+    })
+
+    try:
+        extracted_data = extract_fields(processor_id, file_path, document_type)
+
+        extraction_result = {
+            "file": file_path,
+            "document_type": document_type,
+            "processor_id": processor_id,
+            "extracted_fields": extracted_data,
+        }
+        notifier.send("completed", "extraction", extraction_result)
+        print("✓ Extraction completed")
+
+        result = {
+            "file": file_path,
+            "status": "success",
+            "document_type": document_type,
+            "processor_id": processor_id,
+            "extracted_fields": extracted_data,
+        }
+
+        print("\n✓ Extract-only pipeline completed successfully")
+        return result
+
+    except Exception as e:
+        notifier.send("failed", "extraction", {
+            "file": file_path,
+            "document_type": document_type,
+            "processor_id": processor_id,
+            "error": str(e),
+        })
+        return {
+            "file": file_path,
+            "status": "error",
+            "stage": "extraction",
+            "document_type": document_type,
+            "processor_id": processor_id,
+            "message": f"Extraction error: {str(e)}",
+        }
+
+
 if __name__ == "__main__":
     import sys
     
     if len(sys.argv) < 2:
         print("Usage: python webhook_pipeline.py <file_path> [webhook_url]")
+        print("       python webhook_pipeline.py <file_path> --extract <document_type> [webhook_url]")
         sys.exit(1)
     
     file_path = sys.argv[1]
-    webhook_url = sys.argv[2] if len(sys.argv) > 2 else None
-    
-    result = process_document_with_webhooks(file_path, webhook_url)
+
+    if len(sys.argv) >= 4 and sys.argv[2] == "--extract":
+        document_type = sys.argv[3]
+        webhook_url = sys.argv[4] if len(sys.argv) > 4 else None
+        result = extract_document_with_webhooks(file_path, document_type, webhook_url)
+    else:
+        webhook_url = sys.argv[2] if len(sys.argv) > 2 else None
+        result = process_document_with_webhooks(file_path, webhook_url)
     
     print("\n" + "="*60)
     print("RESULT:")

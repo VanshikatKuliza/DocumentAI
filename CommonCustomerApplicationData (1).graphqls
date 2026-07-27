@@ -1,0 +1,142 @@
+type CustomerApplicationData {
+    applicantMobileNumber: String
+    companyDetail: CompanyDetail
+    purposeOfLoan: String
+    campaignCode: String
+    branchCode: String
+    requestedLoanDetail: LoanDetail
+    approvedLoanDetails: LoanDetail
+    financialDetail: FinancialDetail;
+    applicant: Applicant
+    sisterConcern: [SisterConcern]
+    relatedPartyIndividual: RelatedPartyIndividual
+    relatedPartyCompany: RelatedPartyCompany
+    bankStatement: BankStatementDetails
+    gstStatement: GSTStatement
+}
+type GSTStatement{
+    statementStartDate: String
+    statementEndDate: String
+    statements: [DocumentType]
+}
+type RelatedPartyIndividual{
+    firstName: String
+    lastName: String
+    dateOfBirth: String
+    saluatation: String
+    age: Integer
+    gender: String
+    identificationNumber: String
+    identificationType: String
+    shareholdingPercentage: Float
+    positionInCompany: String
+    countryOfBirth: String
+    nationality: String
+    contact: ContactDetail
+    permanentAddress: AddressDetail
+    communicationAddress: AddressDetail
+    passportExpiryDate: String
+    isShareholder: Boolean
+    isGurantor: Boolean
+}
+type RelatedPartyCompany{
+    company: CompanyDetail
+    shareholdingPercentage: Float
+    isShareholder: Boolean
+    isGurantor: Boolean
+}
+type FinancialDetail{
+    annualIncome: Integer
+    networth: Integer
+    paidUpCapital: Integer
+    retainedEarings: Integer
+    retainedReserves: Integer
+    estimatedOverdraftAmount: Integer
+    overDraftType: String
+    estimatedCompanyCommitments: Integer
+    incomeFactor: String
+    netProfit: Integer
+}
+type LoanDetail {
+    loanAmount: Integer
+    tenor: Integer
+    emi: Float
+    rateOfInterest: Float
+}
+type BankStatementDetails{
+    isScanned: Boolean
+    currency: String
+    statementStartDate: String
+    statementEndDate: String
+    statements: [BankStatement]
+}
+
+type BankStatement{
+    financialInstituteName: String
+    document: DocumentType
+}
+
+type CompanyDetail{
+    registrationNumber: String
+    dateOfIncorporation: String
+    businessVintage: Integer
+    entityType: String
+    gstDetail: GSTDetail
+    name: String
+    contact: ContactDetail
+    industry: IndustryDetail
+    segment: String
+    address: AddressDetail
+    registeredAddress: AddressDetail
+    correspondenceAddress: AddressDetail
+    countryOfBusiness: String
+    countryOfRegistration: String
+}
+
+type AddressDetail{
+    addressLine1: String
+    addressLine2: String
+    addressLine3: String
+    addressLine4: String
+    area: String
+    city: String
+    state: String
+    postalCode: Integer
+    country: String
+}
+
+type IndustryDetail{
+    name: String
+    subIndustryName: String
+    isic4d: String
+    isic6d: String
+    nature: String
+}
+
+type ContactDetail{
+    email: String
+    mobileNumber: Integer
+    countryCode: String
+    faxNumber: Integer
+    landlineNumber: Integer
+    webPageUrl: String
+}
+
+type GSTDetail{
+    registrationNumber: String
+    name: String
+    registrationDate: String
+    expireDate: String
+}
+
+type Applicant{
+    name: String
+    position: String
+    contact: ContactDetail
+    address: AddressDetail
+}
+
+type SisterConcern{
+    company: CompanyDetail
+    shareholdingPercentage: Float
+}

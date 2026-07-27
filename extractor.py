@@ -122,6 +122,7 @@ def extract_fields(processor_id, file_path, document_type=None, file_content=Non
     is_gstr3b = document_type and ("gstr" in document_type.lower() or "GSTR" in document_type)
     is_financial = document_type and "financial" in document_type.lower()
     is_itr6 = document_type and "itr" in document_type.lower()
+    is_application_form = document_type and "application" in document_type.lower()
     
     # Extract entities as key-value pairs
     extracted_data = {}
@@ -144,12 +145,12 @@ def extract_fields(processor_id, file_path, document_type=None, file_content=Non
                         extracted_data[field_name] = [extracted_data[field_name], nested_data]
                 else:
                     extracted_data[field_name] = nested_data
-            elif is_cibil:
-                # CIBIL: Handle nested structure including DPD tables
+            elif is_cibil or is_application_form:
+                # CIBIL and Application Form: Handle nested structure including tables
                 # Use recursive extraction for proper nested array handling
                 nested_data = extract_nested_properties(entity, depth=0, max_depth=3)
                 
-                # Store as list for duplicate fields (like multiple accounts, DPD entries, etc.)
+                # Store as list for duplicate fields (like multiple guarantors, accounts, etc.)
                 if field_name in extracted_data:
                     if isinstance(extracted_data[field_name], list):
                         extracted_data[field_name].append(nested_data)
@@ -164,8 +165,8 @@ def extract_fields(processor_id, file_path, document_type=None, file_content=Non
                     nested_data[prop.type_] = prop.mention_text
                 extracted_data[field_name] = nested_data
         else:
-            if is_cibil:
-                # CIBIL: Store as list for duplicate fields
+            if is_cibil or is_application_form:
+                # CIBIL and Application Form: Store as list for duplicate fields
                 if field_name in extracted_data:
                     if isinstance(extracted_data[field_name], list):
                         extracted_data[field_name].append(field_value)
@@ -177,7 +178,7 @@ def extract_fields(processor_id, file_path, document_type=None, file_content=Non
                 # Other documents: Use key-value pair (last value wins)
                 extracted_data[field_name] = field_value
     
-    mode = "ITR-6" if is_itr6 else ("Financial" if is_financial else ("GSTR-3B" if is_gstr3b else ("CIBIL" if is_cibil else "standard")))
+    mode = "ITR-6" if is_itr6 else ("Financial" if is_financial else ("GSTR-3B" if is_gstr3b else ("CIBIL" if is_cibil else ("Application Form" if is_application_form else "standard"))))
     print(f"Extracted {len(extracted_data)} fields (mode: {mode})")
     return extracted_data
 

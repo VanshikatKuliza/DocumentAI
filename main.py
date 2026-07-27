@@ -10,7 +10,7 @@ import tempfile
 import os
 import requests
 from pipeline import process_document
-from webhook_pipeline import process_document_with_webhooks
+from webhook_pipeline import process_document_with_webhooks, extract_document_with_webhooks
 
 app = FastAPI(
     title="Document Processing API",
@@ -160,6 +160,118 @@ async def process_with_webhook_endpoint(
             except:
                 pass
         
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/extract")
+async def extract_only(document_type: str, file: UploadFile = File(...)):
+    """
+    Only extract fields from a document (no classification)
+    
+    Accepts: PDF, PNG, JPG, JPEG, TIFF
+    Query param: document_type (e.g. GST_Certificate, Pan-Card, AadharCard-front)
+    Returns: Extracted fields
+    """
+    from router import route_to_extractor
+    from extractor import extract_fields
+
+    allowed_types = ["application/pdf", "image/png", "image/jpeg", "image/tiff"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Invalid file type. Allowed: PDF, PNG, JPG, TIFF")
+
+    processor_id = route_to_extractor(document_type)
+    if not processor_id:
+        raise HTTPException(status_code=400, detail=f"No processor found for document_type: {document_type}")
+
+    try:
+        content = await file.read()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(file.filename)[1]) as tmp_file:
+            tmp_file.write(content)
+            tmp_file_path = tmp_file.name
+
+        extracted_data = extract_fields(processor_id, tmp_file_path, document_type)
+        os.unlink(tmp_file_path)
+
+        return JSONResponse(content={
+            "status": "success",
+            "document_type": document_type,
+            "processor_id": processor_id,
+            "extracted_fields": extracted_data
+        })
+
+    except Exception as e:
+        if 'tmp_file_path' in locals():
+            try:
+                os.unlink(tmp_file_path)
+            except:
+                pass
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/extract-with-webhook")
+async def extract_with_webhook_endpoint(
+    document_type: str,
+    webhook_url: str,
+    file: UploadFile = File(...)
+):
+    """
+    Extract fields only (no classification) with webhook status updates
+
+    Webhook events sent:
+    - extraction_in_progress
+    - extraction_completed
+    - extraction_failed
+
+    Accepts: PDF, PNG, JPG, JPEG, TIFF
+    Query params:
+      - document_type (e.g. GST_Certificate, Pan-Card, AadharCard-front)
+      - webhook_url (URL to receive status updates)
+    Returns: Extracted fields
+    """
+    allowed_types = ["application/pdf", "image/png", "image/jpeg", "image/tiff"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file type. Allowed: PDF, PNG, JPG, TIFF"
+        )
+
+    if not webhook_url or not webhook_url.startswith(('http://', 'https://')):
+        raise HTTPException(
+            status_code=400,
+            detail="Valid webhook_url is required (must start with http:// or https://)"
+        )
+
+    if not document_type:
+        raise HTTPException(
+            status_code=400,
+            detail="document_type is required"
+        )
+
+    try:
+        content = await file.read()
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(file.filename)[1]) as tmp_file:
+            tmp_file.write(content)
+            tmp_file_path = tmp_file.name
+
+        result = extract_document_with_webhooks(tmp_file_path, document_type, webhook_url)
+
+        os.unlink(tmp_file_path)
+
+        if result.get("status") == "error":
+            raise HTTPException(status_code=422, detail=result.get("message"))
+
+        return JSONResponse(content=result)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        if 'tmp_file_path' in locals():
+            try:
+                os.unlink(tmp_file_path)
+            except:
+                pass
+
         raise HTTPException(status_code=500, detail=str(e))
 
 

@@ -64,7 +64,9 @@ gcloud run deploy $SERVICE_NAME \
   --set-env-vars CASH_FLOW_EXTRACTOR_ID=d75ac2069644edaa \
   --set-env-vars PROFIT_LOSS_EXTRACTOR_ID=29b72de933f6a5ca \
   --set-env-vars ITR6_EXTRACTOR_ID=9acfbcb778cb3376 \
-  --set-env-vars COI_EXTRACTOR_ID=11a3d96802d333a6
+  --set-env-vars COI_EXTRACTOR_ID=11a3d96802d333a6 \
+  --set-env-vars APPLICATION_FORM_EXTRACTOR_ID=a62e6951830939c2 \
+  --set-env-vars GST_F5_EXTRACTOR_ID=a9516068676172ff
 
 echo ""
 echo "✅ Deployment complete!"

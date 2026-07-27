@@ -25,6 +25,8 @@ PASSPORT_EXTRACTOR_ID = os.getenv("PASSPORT_EXTRACTOR_ID")
 UDYAM_EXTRACTOR_ID = os.getenv("UDYAM_EXTRACTOR_ID")
 VOTER_EXTRACTOR_ID = os.getenv("VOTER_EXTRACTOR_ID")
 SALE_DEED_EXTRACTOR_ID = os.getenv("SALE_DEED_EXTRACTOR_ID")
+APPLICATION_FORM_EXTRACTOR_ID = os.getenv("APPLICATION_FORM_EXTRACTOR_ID")
+GST_F5_EXTRACTOR_ID = os.getenv("GST_F5_EXTRACTOR_ID")
 
 # Prebuilt Processor IDs
 BANK_PREBUILT_ID = os.getenv("BANK_PREBUILT_ID")
@@ -62,5 +64,7 @@ DOCUMENT_TYPES = [
     "financial_statement",
     "itr6",
     "certificate_of_incorporation",
-    "applicant_photo"
+    "applicant_photo",
+    "application_form",
+    "gst_f5"
 ]
