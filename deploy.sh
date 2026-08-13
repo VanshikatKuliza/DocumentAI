@@ -31,6 +31,33 @@ echo "🔧 Enabling required APIs..."
 gcloud services enable cloudbuild.googleapis.com
 gcloud services enable run.googleapis.com
 gcloud services enable documentai.googleapis.com
+gcloud services enable storage.googleapis.com
+
+# GCS staging bucket setup
+BUCKET="${PROJECT_ID}-document-ai-staging"
+GCS_STAGING_PREFIX="document-ai-staging"
+
+echo "🪣 Ensuring staging bucket: gs://$BUCKET"
+gcloud storage buckets create "gs://$BUCKET" \
+  --location=EU \
+  --uniform-bucket-level-access 2>/dev/null || echo "  (bucket already exists)"
+
+echo "🔐 Granting staging-bucket IAM..."
+# Cloud Run runtime SA needs write/delete on the bucket
+CR_SA="${PROJECT_NUMBER:-$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')}-compute@developer.gserviceaccount.com"
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:$CR_SA" \
+  --role="roles/storage.objectAdmin"
+
+# Document AI service agent needs read access
+DAI_SA="service-$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')@gcp-sa-prod-dai-core.iam.gserviceaccount.com"
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:$DAI_SA" \
+  --role="roles/storage.objectViewer" 2>/dev/null || \
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:service-$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')@gcp-sa-documentai.iam.gserviceaccount.com" \
+  --role="roles/storage.objectViewer" 2>/dev/null || \
+  echo "  Warning: could not grant Document AI SA access — grant manually if needed"
 
 # Deploy to Cloud Run
 echo "📦 Building and deploying to Cloud Run..."
@@ -66,13 +93,21 @@ gcloud run deploy $SERVICE_NAME \
   --set-env-vars ITR6_EXTRACTOR_ID=9acfbcb778cb3376 \
   --set-env-vars COI_EXTRACTOR_ID=11a3d96802d333a6 \
   --set-env-vars APPLICATION_FORM_EXTRACTOR_ID=a62e6951830939c2 \
-  --set-env-vars GST_F5_EXTRACTOR_ID=a9516068676172ff
+  --set-env-vars GST_F5_EXTRACTOR_ID=a9516068676172ff \
+  --set-env-vars GCS_STAGING_BUCKET=$BUCKET \
+  --set-env-vars GCS_STAGING_PREFIX=$GCS_STAGING_PREFIX \
+  --set-env-vars DELETE_AFTER_PROCESS=false
 
+SERVICE_URL=$(gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)')
 echo ""
 echo "✅ Deployment complete!"
 echo ""
-echo "🌐 Your API is now live at:"
-gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)'
+echo "🌐 Your API is now live at: $SERVICE_URL"
 echo ""
-echo "📝 Test it with:"
-echo "   curl \$(gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)')/health"
+echo "📝 Endpoints:"
+echo "   $SERVICE_URL/health"
+echo "   $SERVICE_URL/process"
+echo "   $SERVICE_URL/process-with-webhook"
+echo "   $SERVICE_URL/classify-from-url-with-webhook"
+echo "   $SERVICE_URL/extract-from-url-with-webhook"
+echo "   $SERVICE_URL/extract-from-url-with-webhook-bboxes"

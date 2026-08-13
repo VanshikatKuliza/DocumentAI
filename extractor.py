@@ -183,6 +183,80 @@ def extract_fields(processor_id, file_path, document_type=None, file_content=Non
     return extracted_data
 
 
+def extract_bboxes(processor_id, file_path, document_type=None):
+    """
+    Call Document AI with the same RawDocument as extract_fields, but return
+    only per-field bounding boxes (normalized_vertices or vertices).
+
+    Used by /process?include_bboxes=true and /process-with-webhook?include_bboxes=true.
+    Financial-statement types are skipped (multi-split pipeline; no single-pass geometry).
+    Returns: Dict[field_name, {"page": int, "normalized_vertices": [...]} | list of same]
+    """
+    if document_type and "financial" in document_type.lower():
+        return {}
+
+    client_options = None
+    if config.LOCATION == "eu":
+        client_options = {"api_endpoint": "eu-documentai.googleapis.com"}
+    client = documentai.DocumentProcessorServiceClient(client_options=client_options)
+
+    with open(file_path, "rb") as f:
+        file_content = f.read()
+
+    mime_type = "application/pdf"
+    if file_path.lower().endswith((".png", ".jpg", ".jpeg")):
+        mime_type = "image/jpeg"
+    elif file_path.lower().endswith(".tiff"):
+        mime_type = "image/tiff"
+
+    processor_name = client.processor_path(config.PROJECT_ID, config.LOCATION, processor_id)
+    request = documentai.ProcessRequest(
+        name=processor_name,
+        raw_document=documentai.RawDocument(content=file_content, mime_type=mime_type),
+    )
+    document = client.process_document(request=request).document
+
+    bboxes = {}
+    for entity in document.entities:
+        bbox = _bbox_from_entity(entity)
+        if bbox:
+            _store_bbox(bboxes, entity.type_, bbox)
+        if entity.properties:
+            for prop in entity.properties:
+                prop_bbox = _bbox_from_entity(prop)
+                if prop_bbox:
+                    _store_bbox(bboxes, prop.type_, prop_bbox)
+
+    print(f"BBoxes collected: {len(bboxes)} fields")
+    return bboxes
+
+
+def _bbox_from_entity(entity):
+    if not entity.page_anchor or not entity.page_anchor.page_refs:
+        return None
+    ref = entity.page_anchor.page_refs[0]
+    bbox = {"page": ref.page}
+    if ref.bounding_poly and ref.bounding_poly.normalized_vertices:
+        bbox["normalized_vertices"] = [
+            {"x": v.x, "y": v.y} for v in ref.bounding_poly.normalized_vertices
+        ]
+    elif ref.bounding_poly and ref.bounding_poly.vertices:
+        bbox["vertices"] = [{"x": v.x, "y": v.y} for v in ref.bounding_poly.vertices]
+    else:
+        return None
+    return bbox
+
+
+def _store_bbox(bboxes, field_name, bbox):
+    if field_name in bboxes:
+        if isinstance(bboxes[field_name], list):
+            bboxes[field_name].append(bbox)
+        else:
+            bboxes[field_name] = [bboxes[field_name], bbox]
+    else:
+        bboxes[field_name] = bbox
+
+
 def split_and_extract_financial_statement(file_path):
     """
     Split financial statement PDF and extract each section separately.

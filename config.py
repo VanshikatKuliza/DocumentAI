@@ -40,6 +40,11 @@ CASH_FLOW_EXTRACTOR_ID = os.getenv("CASH_FLOW_EXTRACTOR_ID")
 PROFIT_LOSS_EXTRACTOR_ID = os.getenv("PROFIT_LOSS_EXTRACTOR_ID")
 ITR6_EXTRACTOR_ID = os.getenv("ITR6_EXTRACTOR_ID")
 
+# GCS Staging (for URL-based pipeline endpoints)
+GCS_STAGING_BUCKET = os.getenv("GCS_STAGING_BUCKET", f"{os.getenv('PROJECT_ID', '')}-document-ai-staging")
+GCS_STAGING_PREFIX = os.getenv("GCS_STAGING_PREFIX", "document-ai-staging")
+DELETE_AFTER_PROCESS = os.getenv("DELETE_AFTER_PROCESS", "false").lower() == "true"
+
 # Certificate of Incorporation
 COI_EXTRACTOR_ID = os.getenv("COI_EXTRACTOR_ID")
 

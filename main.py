@@ -47,12 +47,14 @@ class ProcessRequest(BaseModel):
 
 
 @app.post("/process")
-async def process_document_endpoint(file: UploadFile = File(...)):
+async def process_document_endpoint(
+    file: UploadFile = File(...),
+    include_bboxes: bool = False,
+):
     """
-    Process a document: classify and extract fields
-    
-    Accepts: PDF, PNG, JPG, JPEG, TIFF
-    Returns: Document type and extracted fields
+    Process a document: classify and extract fields.
+
+    Optional query param: include_bboxes=true adds bounding_boxes to the response.
     """
     # Validate file type
     allowed_types = ["application/pdf", "image/png", "image/jpeg", "image/tiff"]
@@ -74,6 +76,18 @@ async def process_document_endpoint(file: UploadFile = File(...)):
         
         # Process document
         result = process_document(tmp_file_path)
+
+        if include_bboxes and result.get("status") == "success":
+            from extractor import extract_bboxes
+            from router import route_to_extractor
+            document_type = result.get("document_type", "")
+            processor_id = route_to_extractor(document_type)
+            if processor_id:
+                try:
+                    result["bounding_boxes"] = extract_bboxes(processor_id, tmp_file_path, document_type)
+                except Exception as bbox_err:
+                    print(f"Warning: bounding box extraction failed: {bbox_err}")
+                    result["bounding_boxes"] = {}
         
         # Clean up temporary file
         os.unlink(tmp_file_path)
@@ -98,22 +112,13 @@ async def process_document_endpoint(file: UploadFile = File(...)):
 @app.post("/process-with-webhook")
 async def process_with_webhook_endpoint(
     webhook_url: str,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    include_bboxes: bool = False,
 ):
     """
-    Process a document with webhook notifications for status updates
-    
-    Webhook events sent:
-    - classification_in_progress
-    - classification_completed (returns document_type immediately)
-    - classification_failed
-    - extraction_in_progress
-    - extraction_completed
-    - extraction_failed
-    
-    Accepts: PDF, PNG, JPG, JPEG, TIFF
-    Query param: webhook_url (URL to receive status updates)
-    Returns: Document type and extracted fields
+    Process a document with webhook notifications for status updates.
+
+    Optional query param: include_bboxes=true adds bounding_boxes to the response.
     """
     # Validate file type
     allowed_types = ["application/pdf", "image/png", "image/jpeg", "image/tiff"]
@@ -142,6 +147,18 @@ async def process_with_webhook_endpoint(
         
         # Process document with webhooks
         result = process_document_with_webhooks(tmp_file_path, webhook_url)
+
+        if include_bboxes and result.get("status") == "success":
+            from extractor import extract_bboxes
+            from router import route_to_extractor
+            document_type = result.get("document_type", "")
+            processor_id = route_to_extractor(document_type)
+            if processor_id:
+                try:
+                    result["bounding_boxes"] = extract_bboxes(processor_id, tmp_file_path, document_type)
+                except Exception as bbox_err:
+                    print(f"Warning: bounding box extraction failed: {bbox_err}")
+                    result["bounding_boxes"] = {}
         
         # Clean up temporary file
         os.unlink(tmp_file_path)
@@ -512,6 +529,181 @@ async def process_from_gcs(request: GCSDocumentRequest):
             except:
                 pass
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# URL-based pipeline endpoints (GCS staging + webhooks)
+# ---------------------------------------------------------------------------
+
+class UrlWebhookRequest(BaseModel):
+    """S3/HTTP URL request with webhook (classification)."""
+    url: str
+    webhook_url: str
+
+
+class UrlExtractWebhookRequest(BaseModel):
+    """S3/HTTP URL request with webhook (extraction only)."""
+    url: str
+    document_type: str
+    webhook_url: str
+
+
+def _validate_webhook_url(webhook_url: str) -> None:
+    if not webhook_url or not webhook_url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="Valid webhook_url is required (must start with http:// or https://)",
+        )
+
+
+@app.post("/classify-from-url-with-webhook")
+async def classify_from_url_with_webhook(request: UrlWebhookRequest):
+    """
+    Classification-only from an S3/HTTP URL.
+
+    Stages the file in GCS, classifies via Document AI gcsDocument, sends webhooks.
+    Existing /classify and /process-from-url are unchanged.
+
+    Body: { "url": "https://...presigned...", "webhook_url": "https://..." }
+    Webhook stages: classification (in_progress | completed | failed)
+    Response: { status, document_type, source_url, ... }
+    """
+    import config as _config
+    from gcs_staging import delete_staged_object, download_and_stage_url
+    from gcs_url_webhook_pipeline import classify_from_gcs_with_webhooks
+
+    _validate_webhook_url(request.webhook_url)
+
+    staged_object = None
+    try:
+        gcs_uri, staged_object, mime_type = download_and_stage_url(request.url)
+        result = classify_from_gcs_with_webhooks(
+            gcs_uri=gcs_uri,
+            mime_type=mime_type,
+            webhook_url=request.webhook_url,
+        )
+        result["source_url"] = request.url
+
+        if result.get("status") == "error":
+            raise HTTPException(status_code=422, detail=result.get("message"))
+
+        return JSONResponse(content=result)
+
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except requests.RequestException as e:
+        raise HTTPException(status_code=400, detail=f"Failed to download file: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staged_object and _config.DELETE_AFTER_PROCESS:
+            delete_staged_object(staged_object)
+
+
+@app.post("/extract-from-url-with-webhook")
+async def extract_from_url_with_webhook(request: UrlExtractWebhookRequest):
+    """
+    Extraction-only from an S3/HTTP URL (no classification).
+
+    Stages the file in GCS, extracts via Document AI gcsDocument, sends webhooks.
+    Existing /extract-with-webhook and /process-from-url are unchanged.
+
+    Body: { "url": "https://...presigned...", "document_type": "AadharCard-front", "webhook_url": "https://..." }
+    Webhook stages: extraction (in_progress | completed | failed)
+    Response: { status, document_type, extracted_fields, source_url, ... }
+    """
+    import config as _config
+    from gcs_staging import delete_staged_object, download_and_stage_url
+    from gcs_url_webhook_pipeline import extract_from_gcs_with_webhooks
+
+    _validate_webhook_url(request.webhook_url)
+
+    if not request.document_type or request.document_type.strip().lower() == "auto":
+        raise HTTPException(
+            status_code=400,
+            detail="document_type is required for extract-from-url-with-webhook (e.g. AadharCard-front)",
+        )
+
+    staged_object = None
+    try:
+        gcs_uri, staged_object, mime_type = download_and_stage_url(request.url)
+        result = extract_from_gcs_with_webhooks(
+            gcs_uri=gcs_uri,
+            mime_type=mime_type,
+            document_type=request.document_type,
+            webhook_url=request.webhook_url,
+        )
+        result["source_url"] = request.url
+
+        if result.get("status") == "error":
+            raise HTTPException(status_code=422, detail=result.get("message"))
+
+        return JSONResponse(content=result)
+
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except requests.RequestException as e:
+        raise HTTPException(status_code=400, detail=f"Failed to download file: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staged_object and _config.DELETE_AFTER_PROCESS:
+            delete_staged_object(staged_object)
+
+
+@app.post("/extract-from-url-with-webhook-bboxes")
+async def extract_from_url_with_webhook_bboxes(request: UrlExtractWebhookRequest):
+    """
+    Extraction-only from an S3/HTTP URL with per-field bounding boxes.
+
+    Same flow as /extract-from-url-with-webhook, plus bounding_boxes in the response.
+
+    Body: { "url": "https://...presigned...", "document_type": "AadharCard-front", "webhook_url": "https://..." }
+    Response adds: "bounding_boxes": { "Name": { "page": 0, "normalized_vertices": [...] } }
+    """
+    import config as _config
+    from gcs_staging import delete_staged_object, download_and_stage_url
+    from gcs_url_webhook_pipeline import extract_from_gcs_with_webhooks_bboxes
+
+    _validate_webhook_url(request.webhook_url)
+
+    if not request.document_type or request.document_type.strip().lower() == "auto":
+        raise HTTPException(
+            status_code=400,
+            detail="document_type is required (e.g. AadharCard-front)",
+        )
+
+    staged_object = None
+    try:
+        gcs_uri, staged_object, mime_type = download_and_stage_url(request.url)
+        result = extract_from_gcs_with_webhooks_bboxes(
+            gcs_uri=gcs_uri,
+            mime_type=mime_type,
+            document_type=request.document_type,
+            webhook_url=request.webhook_url,
+        )
+        result["source_url"] = request.url
+
+        if result.get("status") == "error":
+            raise HTTPException(status_code=422, detail=result.get("message"))
+
+        return JSONResponse(content=result)
+
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except requests.RequestException as e:
+        raise HTTPException(status_code=400, detail=f"Failed to download file: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staged_object and _config.DELETE_AFTER_PROCESS:
+            delete_staged_object(staged_object)
 
 
 if __name__ == "__main__":
